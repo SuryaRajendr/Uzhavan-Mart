@@ -39,3 +39,28 @@ class CustomerProfile(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class CategoryOut(BaseModel):
+    id: int
+    category_name: str
+    category_image: str
+    status: str
+    product_count: int
+
+    model_config = {"from_attributes": True}
+
+
+class ProductOut(BaseModel):
+    id: int
+    category_id: int
+    product_name: str
+    description: str
+    product_image: str
+    price: float
+    stock: int
+    unit: str
+    is_featured: bool
+    status: str
+
+    model_config = {"from_attributes": True}

@@ -6,6 +6,8 @@ import { DashboardPage } from './pages/DashboardPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { DeliveryDashboardPage } from './pages/DeliveryDashboardPage'
+import { HomePage } from './pages/HomePage'
+import { CategoryPage } from './pages/CategoryPage'
 import { parseJwt } from './utils/jwt'
 
 function App() {
@@ -29,7 +31,7 @@ function App() {
   }, [token])
 
   const getHomeRoute = () => {
-    if (!isAuthenticated) return '/login'
+    if (!isAuthenticated) return '/home'
     if (role === 'admin') return '/admin/dashboard'
     if (role === 'delivery') return '/delivery/dashboard'
     return '/customer/dashboard'
@@ -38,6 +40,8 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to={getHomeRoute()} replace />} />
+      <Route path="/home" element={<HomePage />} />
+      <Route path="/category/:categoryId" element={<CategoryPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/login" element={<LoginPage onLogin={handleLogin} />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -53,7 +57,7 @@ function App() {
         path="/delivery/dashboard"
         element={isAuthenticated && role === 'delivery' ? <DeliveryDashboardPage token={token!} onLogout={handleLogout} /> : <Navigate to="/login" replace />}
       />
-      <Route path="*" element={<Navigate to="/login" replace />} />
+      <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   )
 }

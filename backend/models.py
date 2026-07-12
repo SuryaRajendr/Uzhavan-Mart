@@ -1,4 +1,5 @@
-from sqlalchemy import Boolean, Column, Integer, String, DateTime
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, Float, ForeignKey
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
 
@@ -26,3 +27,29 @@ class OTPRequest(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category_name = Column(String(128), unique=True, nullable=False)
+    category_image = Column(String(512), nullable=False)
+    status = Column(String(32), default="active", nullable=False)
+    products = relationship("Product", back_populates="category", cascade="all, delete-orphan")
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=False, index=True)
+    product_name = Column(String(256), nullable=False)
+    description = Column(String(1024), nullable=False)
+    product_image = Column(String(512), nullable=False)
+    price = Column(Float, nullable=False)
+    stock = Column(Integer, default=0, nullable=False)
+    unit = Column(String(64), nullable=False)
+    is_featured = Column(Boolean, default=False, nullable=False)
+    status = Column(String(32), default="active", nullable=False)
+    category = relationship("Category", back_populates="products")
