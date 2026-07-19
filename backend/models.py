@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, Integer, String, DateTime, Float, ForeignKey
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, Float, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
@@ -47,9 +47,54 @@ class Product(Base):
     product_name = Column(String(256), nullable=False)
     description = Column(String(1024), nullable=False)
     product_image = Column(String(512), nullable=False)
+    images = Column(Text, nullable=False, default="[]")
     price = Column(Float, nullable=False)
     stock = Column(Integer, default=0, nullable=False)
     unit = Column(String(64), nullable=False)
+    freshness_info = Column(String(512), nullable=True)
+    delivery_availability = Column(String(256), nullable=True)
     is_featured = Column(Boolean, default=False, nullable=False)
     status = Column(String(32), default="active", nullable=False)
     category = relationship("Category", back_populates="products")
+
+
+class CartItem(Base):
+    __tablename__ = "cart"
+
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(String(128), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    quantity = Column(Integer, default=1, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    product = relationship("Product")
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(String(128), nullable=False, index=True)
+    customer_name = Column(String(128), nullable=False)
+    mobile_number = Column(String(32), nullable=False)
+    address = Column(String(512), nullable=False)
+    notes = Column(String(1024), nullable=True)
+    total_amount = Column(Float, nullable=False, default=0.0)
+    status = Column(String(32), nullable=False, default="placed")
+    payment_status = Column(String(32), nullable=False, default="pending")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    product_name = Column(String(256), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    unit_price = Column(Float, nullable=False)
+    subtotal = Column(Float, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    order = relationship("Order", back_populates="items")
+    product = relationship("Product")

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthLayout } from '../components/AuthLayout'
 import { FormInput } from '../components/FormInput'
 import { authApi } from '../services/api'
@@ -12,6 +12,8 @@ interface LoginPageProps {
 
 export function LoginPage({ onLogin }: LoginPageProps) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const redirectTo = new URLSearchParams(location.search).get('redirect') || '/home'
   const [mode, setMode] = useState<'password' | 'otp'>('password')
   const [savedRole, setSavedRole] = useState<string | null>(null)
   const [form, setForm] = useState<CustomerLoginPayload>({ mobile_number: '', password: '' })
@@ -47,7 +49,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       } else if (role === 'delivery') {
         navigate('/delivery/dashboard')
       } else {
-        navigate('/customer/dashboard')
+        navigate(redirectTo)
       }
     } catch (err: any) {
       setError(err.message || 'Login failed')
@@ -87,7 +89,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       } else if (role === 'delivery') {
         navigate('/delivery/dashboard')
       } else {
-        navigate('/customer/dashboard')
+        navigate(redirectTo)
       }
     } catch (err: any) {
       setError(err.message || 'OTP verification failed')
@@ -149,7 +151,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             placeholder="********"
           />
 
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {error && (
+            <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"
@@ -179,7 +185,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             />
           )}
 
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {error && (
+            <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {error}
+            </div>
+          )}
           {testOtp && (
             <p className="text-sm text-slate-600">Test OTP: <strong>{testOtp}</strong></p>
           )}

@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, or_
+import json
 from sqlalchemy.orm import Session
 from . import models, utils
 from .database import SessionLocal, engine, get_db
@@ -15,10 +17,18 @@ from .schemas import (
     OTPVerifyPayload,
     CategoryOut,
     ProductOut,
+    ProductDetailOut,
+    CartItemCreate,
+    CartItemUpdate,
+    CartItemOut,
+    CheckoutPayload,
+    CheckoutResponse,
+    PaymentResponse,
 )
 from .auth import get_current_admin, get_current_customer, get_current_delivery, get_current_user
 from .utils import generate_otp, hash_password, verify_password, create_access_token
 
+models.Base.metadata.drop_all(bind=engine)
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Uzhavan-Mart Backend")
@@ -49,6 +59,37 @@ def create_default_admin():
             db.commit()
 
 
+def parse_product_images(product) -> list[str]:
+    raw_images = getattr(product, "images", None)
+    if raw_images:
+        try:
+            parsed_images = json.loads(raw_images)
+            if isinstance(parsed_images, list):
+                return parsed_images
+        except Exception:
+            pass
+        return [image.strip() for image in raw_images.split(",") if image.strip()]
+    return [product.product_image]
+
+
+def to_product_out(product) -> ProductOut:
+    return ProductOut(
+        id=product.id,
+        category_id=product.category_id,
+        product_name=product.product_name,
+        description=product.description,
+        product_image=product.product_image,
+        images=parse_product_images(product),
+        price=product.price,
+        stock=product.stock,
+        unit=product.unit,
+        freshness_info=getattr(product, "freshness_info", None),
+        delivery_availability=getattr(product, "delivery_availability", None),
+        is_featured=product.is_featured,
+        status=product.status,
+    )
+
+
 def seed_catalog_data():
     with SessionLocal() as db:
         if db.query(models.Category).count():
@@ -76,30 +117,33 @@ def seed_catalog_data():
         category_lookup = {category.category_name: category for category in created_categories}
 
         products = [
-            ("Fresh Cow Milk", "Creamy and rich milk from local villages.", "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=900&q=80", 90.0, 120, "Litre", True, category_lookup["Milk & Dairy"]),
-            ("Farm Yogurt", "Naturally fermented yogurt with a mild tang.", "https://images.unsplash.com/photo-1571212515414-2f4dc8a0c9a0?auto=format&fit=crop&w=900&q=80", 70.0, 80, "Piece", True, category_lookup["Milk & Dairy"]),
-            ("Goat Milk", "Fresh goat milk packed with nutrients.", "https://images.unsplash.com/photo-1559598467-f8b76c8155d9?auto=format&fit=crop&w=900&q=80", 110.0, 60, "Litre", False, category_lookup["Goat Farm"]),
-            ("Goat Cheese", "Soft cheese sourced from free-range goats.", "https://images.unsplash.com/photo-1482049016688-2d3e1b311543?auto=format&fit=crop&w=900&q=80", 140.0, 40, "Piece", True, category_lookup["Goat Farm"]),
-            ("Country Chicken", "Tender chicken from village farms.", "https://images.unsplash.com/photo-1606728032168-4f3f4f2b3990?auto=format&fit=crop&w=900&q=80", 220.0, 75, "Kg", True, category_lookup["Chicken Farm"]),
-            ("Free Range Eggs", "Farm-fresh eggs delivered daily.", "https://images.unsplash.com/photo-1506976785307-8732e854ad03?auto=format&fit=crop&w=900&q=80", 15.0, 200, "Piece", True, category_lookup["Eggs"]),
-            ("Tilapia", "Freshwater fish with a mild and delicate flavor.", "https://images.unsplash.com/photo-1502741338009-cac2772e18bc?auto=format&fit=crop&w=900&q=80", 180.0, 45, "Kg", False, category_lookup["Fresh Water Fish"]),
-            ("Sea Bass", "Premium sea fish with firm and tender meat.", "https://images.unsplash.com/photo-1547592166-23c6f5d0b4d5?auto=format&fit=crop&w=900&q=80", 260.0, 30, "Kg", True, category_lookup["Sea Fish"]),
-            ("Freshwater Prawn", "Sweet and juicy prawns from local ponds.", "https://images.unsplash.com/photo-1564859227552-6d0e5b9c0ed4?auto=format&fit=crop&w=900&q=80", 240.0, 35, "Kg", False, category_lookup["Fresh Water Prawn"]),
-            ("Sea Prawn", "Large sea prawns ideal for special meals.", "https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=900&q=80", 320.0, 25, "Kg", True, category_lookup["Sea Prawn"]),
-            ("Mud Crab", "Fresh crab prepared for steaming and curries.", "https://images.unsplash.com/photo-1526318896980-cf78c088247c?auto=format&fit=crop&w=900&q=80", 360.0, 18, "Kg", False, category_lookup["Crab"]),
-            ("Village Beef", "Lean meat from certified local farms.", "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=900&q=80", 280.0, 50, "Kg", True, category_lookup["Meat"]),
+            ("Fresh Cow Milk", "Creamy and rich milk from local villages.", "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=900&q=80", "https://images.unsplash.com/photo-1563636619-e9143da7973b?auto=format&fit=crop&w=900&q=80"], 90.0, 120, "Litre", "Collected within 24 hours of milking.", "Same-day delivery in nearby villages.", True, category_lookup["Milk & Dairy"]),
+            ("Farm Yogurt", "Naturally fermented yogurt with a mild tang.", "https://images.unsplash.com/photo-1571212515414-2f4dc8a0c9a0?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1571212515414-2f4dc8a0c9a0?auto=format&fit=crop&w=900&q=80", "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=900&q=80"], 70.0, 80, "Piece", "Prepared fresh every morning.", "Available for scheduled delivery.", True, category_lookup["Milk & Dairy"]),
+            ("Goat Milk", "Fresh goat milk packed with nutrients.", "https://images.unsplash.com/photo-1559598467-f8b76c8155d9?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1559598467-f8b76c8155d9?auto=format&fit=crop&w=900&q=80"], 110.0, 60, "Litre", "Farmed from healthy goats with clean grazing.", "Next-day delivery available.", False, category_lookup["Goat Farm"]),
+            ("Goat Cheese", "Soft cheese sourced from free-range goats.", "https://images.unsplash.com/photo-1482049016688-2d3e1b311543?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1482049016688-2d3e1b311543?auto=format&fit=crop&w=900&q=80"], 140.0, 40, "Piece", "Handcrafted in small batches.", "Express delivery available.", True, category_lookup["Goat Farm"]),
+            ("Country Chicken", "Tender chicken from village farms.", "https://images.unsplash.com/photo-1606728032168-4f3f3f2b3990?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1606728032168-4f3f3f2b3990?auto=format&fit=crop&w=900&q=80"], 220.0, 75, "Kg", "Freshly dressed and chilled.", "Available for morning deliveries.", True, category_lookup["Chicken Farm"]),
+            ("Free Range Eggs", "Farm-fresh eggs delivered daily.", "https://images.unsplash.com/photo-1506976785307-8732e854ad03?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1506976785307-8732e854ad03?auto=format&fit=crop&w=900&q=80"], 15.0, 200, "Piece", "Collected within the same day.", "Daily delivery in town limits.", True, category_lookup["Eggs"]),
+            ("Tilapia", "Freshwater fish with a mild and delicate flavor.", "https://images.unsplash.com/photo-1502741338009-cac2772e18bc?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1502741338009-cac2772e18bc?auto=format&fit=crop&w=900&q=80"], 180.0, 45, "Kg", "Packed with ice for freshness.", "Delivered within 2 hours of pickup.", False, category_lookup["Fresh Water Fish"]),
+            ("Sea Bass", "Premium sea fish with firm and tender meat.", "https://images.unsplash.com/photo-1547592166-23c6f5d0b4d5?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1547592166-23c6f5d0b4d5?auto=format&fit=crop&w=900&q=80"], 260.0, 30, "Kg", "Handpicked for premium quality.", "Available for express delivery.", True, category_lookup["Sea Fish"]),
+            ("Freshwater Prawn", "Sweet and juicy prawns from local ponds.", "https://images.unsplash.com/photo-1564859227552-6d0e5b9c0ed4?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1564859227552-6d0e5b9c0ed4?auto=format&fit=crop&w=900&q=80"], 240.0, 35, "Kg", "Freshly sourced and chilled.", "Same-day delivery available.", False, category_lookup["Fresh Water Prawn"]),
+            ("Sea Prawn", "Large sea prawns ideal for special meals.", "https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=900&q=80"], 320.0, 25, "Kg", "Ideal for festive cooking.", "Available on larger orders.", True, category_lookup["Sea Prawn"]),
+            ("Mud Crab", "Fresh crab prepared for steaming and curries.", "https://images.unsplash.com/photo-1526318896980-cf78c088247c?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1526318896980-cf78c088247c?auto=format&fit=crop&w=900&q=80"], 360.0, 18, "Kg", "Selected for size and freshness.", "Pre-book for home delivery.", False, category_lookup["Crab"]),
+            ("Village Beef", "Lean meat from certified local farms.", "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=900&q=80", ["https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=900&q=80"], 280.0, 50, "Kg", "Cut and packed fresh each day.", "Delivery available during evenings.", True, category_lookup["Meat"]),
         ]
 
-        for product_name, description, product_image, price, stock, unit, is_featured, category in products:
+        for product_name, description, product_image, images, price, stock, unit, freshness_info, delivery_availability, is_featured, category in products:
             db.add(
                 models.Product(
                     category_id=category.id,
                     product_name=product_name,
                     description=description,
                     product_image=product_image,
+                    images=",".join(images),
                     price=price,
                     stock=stock,
                     unit=unit,
+                    freshness_info=freshness_info,
+                    delivery_availability=delivery_availability,
                     is_featured=is_featured,
                     status="active",
                 )
@@ -142,7 +186,268 @@ def get_products_by_category(category_id: int, db: Session = Depends(get_db)):
         .order_by(models.Product.is_featured.desc(), models.Product.stock.desc())
         .all()
     )
-    return products
+    return [to_product_out(product) for product in products]
+
+
+@app.get("/products/{product_id}", response_model=ProductDetailOut)
+def get_product_details(product_id: int, db: Session = Depends(get_db)):
+    product = db.query(models.Product).filter(models.Product.id == product_id, models.Product.status == "active").first()
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    category = db.query(models.Category).filter(models.Category.id == product.category_id).first()
+    return ProductDetailOut(
+        id=product.id,
+        category_id=product.category_id,
+        product_name=product.product_name,
+        description=product.description,
+        product_image=product.product_image,
+        images=parse_product_images(product),
+        price=product.price,
+        stock=product.stock,
+        unit=product.unit,
+        freshness_info=product.freshness_info,
+        delivery_availability=product.delivery_availability,
+        is_featured=product.is_featured,
+        status=product.status,
+        category_name=category.category_name if category else "",
+    )
+
+
+@app.get("/products/{product_id}/related-products", response_model=list[ProductOut])
+def get_related_products(product_id: int, db: Session = Depends(get_db)):
+    product = db.query(models.Product).filter(models.Product.id == product_id, models.Product.status == "active").first()
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+    related = (
+        db.query(models.Product)
+        .filter(models.Product.category_id == product.category_id, models.Product.id != product_id, models.Product.status == "active")
+        .order_by(models.Product.is_featured.desc(), models.Product.stock.desc())
+        .limit(4)
+        .all()
+    )
+    return [to_product_out(item) for item in related]
+
+
+@app.post("/cart", response_model=CartItemOut)
+def add_to_cart(payload: CartItemCreate, db: Session = Depends(get_db)):
+    product = db.query(models.Product).filter(models.Product.id == payload.product_id, models.Product.status == "active").first()
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    if payload.quantity < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quantity must be at least 1")
+
+    existing = db.query(models.CartItem).filter(models.CartItem.customer_id == payload.customer_id, models.CartItem.product_id == payload.product_id).first()
+    if existing:
+        existing.quantity += payload.quantity
+        db.commit()
+        db.refresh(existing)
+        return CartItemOut(id=existing.id, customer_id=existing.customer_id, product_id=existing.product_id, quantity=existing.quantity, product=to_product_out(product))
+
+    cart_item = models.CartItem(customer_id=payload.customer_id, product_id=payload.product_id, quantity=payload.quantity)
+    db.add(cart_item)
+    db.commit()
+    db.refresh(cart_item)
+    return CartItemOut(id=cart_item.id, customer_id=cart_item.customer_id, product_id=cart_item.product_id, quantity=cart_item.quantity, product=to_product_out(product))
+
+
+@app.get("/cart/{customer_id}", response_model=list[CartItemOut])
+def get_cart_items(customer_id: str, db: Session = Depends(get_db)):
+    cart_items = db.query(models.CartItem).filter(models.CartItem.customer_id == customer_id).all()
+    response = []
+    for item in cart_items:
+        product = db.query(models.Product).filter(models.Product.id == item.product_id).first()
+        if product:
+            response.append(CartItemOut(id=item.id, customer_id=item.customer_id, product_id=item.product_id, quantity=item.quantity, product=to_product_out(product)))
+    return response
+
+
+@app.put("/cart/{cart_id}", response_model=CartItemOut)
+def update_cart_item(cart_id: int, payload: CartItemUpdate, db: Session = Depends(get_db)):
+    item = db.query(models.CartItem).filter(models.CartItem.id == cart_id).first()
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cart item not found")
+    if payload.quantity < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quantity must be at least 1")
+
+    item.quantity = payload.quantity
+    db.commit()
+    db.refresh(item)
+
+    product = db.query(models.Product).filter(models.Product.id == item.product_id).first()
+    return CartItemOut(id=item.id, customer_id=item.customer_id, product_id=item.product_id, quantity=item.quantity, product=to_product_out(product))
+
+
+@app.delete("/cart/{cart_id}")
+def remove_cart_item(cart_id: int, db: Session = Depends(get_db)):
+    item = db.query(models.CartItem).filter(models.CartItem.id == cart_id).first()
+    if not item:
+        return {"message": "Cart item removed"}
+
+    db.delete(item)
+    db.commit()
+    return {"message": "Cart item removed"}
+
+
+@app.post("/orders/checkout", response_model=CheckoutResponse)
+def checkout(payload: CheckoutPayload, db: Session = Depends(get_db)):
+    cart_items = db.query(models.CartItem).filter(models.CartItem.customer_id == payload.customer_id).all()
+    if not cart_items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cart is empty")
+
+    total_amount = 0.0
+    order_items = []
+    for cart_item in cart_items:
+        product = db.query(models.Product).filter(models.Product.id == cart_item.product_id, models.Product.status == "active").first()
+        if not product:
+            continue
+        subtotal = product.price * cart_item.quantity
+        total_amount += subtotal
+        order_items.append(
+            models.OrderItem(
+                product_id=product.id,
+                product_name=product.product_name,
+                quantity=cart_item.quantity,
+                unit_price=product.price,
+                subtotal=subtotal,
+            )
+        )
+
+    if not order_items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid products found in cart")
+
+    order = models.Order(
+        customer_id=payload.customer_id,
+        customer_name=payload.customer_name,
+        mobile_number=payload.mobile_number,
+        address=payload.address,
+        notes=payload.notes,
+        total_amount=round(total_amount, 2),
+        status="placed",
+    )
+    order.items = order_items
+    db.add(order)
+    db.flush()
+
+    db.query(models.CartItem).filter(models.CartItem.customer_id == payload.customer_id).delete()
+    db.commit()
+    db.refresh(order)
+
+    return CheckoutResponse(order_id=order.id, total_amount=order.total_amount, status=order.status)
+
+
+@app.post("/orders/{order_id}/pay", response_model=PaymentResponse)
+def pay_for_order(order_id: int, db: Session = Depends(get_db)):
+    order = db.query(models.Order).filter(models.Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+
+    order.payment_status = "paid"
+    order.status = "confirmed"
+    db.commit()
+    db.refresh(order)
+
+    return PaymentResponse(
+        order_id=order.id,
+        status="paid",
+        payment_status=order.payment_status,
+        message="Dummy payment completed successfully.",
+    )
+
+
+@app.get("/orders/{order_id}/invoice")
+def download_invoice(order_id: int, db: Session = Depends(get_db)):
+    order = db.query(models.Order).filter(models.Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+
+    item_rows = "".join(
+        f"<tr><td style='padding:10px 8px; border-bottom:1px solid #e2e8f0;'>{item.product_name}</td><td style='padding:10px 8px; border-bottom:1px solid #e2e8f0;'>{item.quantity}</td><td style='padding:10px 8px; border-bottom:1px solid #e2e8f0;'>₹{item.unit_price:.2f}</td><td style='padding:10px 8px; border-bottom:1px solid #e2e8f0;'>₹{item.subtotal:.2f}</td></tr>"
+        for item in order.items
+    )
+
+    invoice_html = f"""
+    <!DOCTYPE html>
+    <html lang=\"en\">
+    <head>
+      <meta charset=\"utf-8\" />
+      <title>Invoice #{order.id}</title>
+      <style>
+        body {{ font-family: Arial, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 24px; }}
+        .card {{ max-width: 780px; margin: 0 auto; background: #ffffff; border-radius: 18px; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08); overflow: hidden; }}
+        .header {{ background: linear-gradient(135deg, #16a34a, #15803d); color: white; padding: 28px 32px; }}
+        .body {{ padding: 32px; }}
+        .muted {{ color: #64748b; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 18px; }}
+        th {{ text-align: left; padding: 10px 8px; background: #f1f5f9; color: #334155; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }}
+        td {{ padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }}
+        .summary {{ margin-top: 24px; display: flex; justify-content: flex-end; }}
+        .summary-box {{ width: 280px; background: #f8fafc; border-radius: 12px; padding: 16px; }}
+        .pill {{ display: inline-block; padding: 6px 10px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 12px; font-weight: 700; }}
+      </style>
+    </head>
+    <body>
+      <div class=\"card\">
+        <div class=\"header\">
+          <div style=\"display:flex; justify-content:space-between; align-items:flex-start; gap:16px;\">
+            <div>
+              <div style=\"font-size: 11px; letter-spacing: 0.35em; text-transform: uppercase; opacity: 0.9;\">Village Fresh Farm</div>
+              <h1 style=\"margin: 8px 0 4px; font-size: 28px;\">Invoice</h1>
+              <div style=\"font-size: 14px; opacity: 0.9;\">Delivery receipt for your fresh farm order</div>
+            </div>
+            <div style=\"text-align: right;\">
+              <div class=\"pill\">#{order.id}</div>
+              <div style=\"margin-top: 8px; font-size: 14px;\">{datetime.utcnow().strftime('%d %b %Y')}</div>
+            </div>
+          </div>
+        </div>
+        <div class=\"body\">
+          <div style=\"display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap;\">
+            <div>
+              <div style=\"font-size: 12px; text-transform: uppercase; letter-spacing: 0.2em; color: #94a3b8;\">Bill to</div>
+              <div style=\"font-weight: 700; margin-top: 6px;\">{order.customer_name}</div>
+              <div class=\"muted\">{order.mobile_number}</div>
+              <div class=\"muted\">{order.address}</div>
+            </div>
+            <div>
+              <div style=\"font-size: 12px; text-transform: uppercase; letter-spacing: 0.2em; color: #94a3b8;\">Order status</div>
+              <div style=\"margin-top: 6px; font-weight: 700;\">{order.status.title()}</div>
+              <div class=\"muted\">Payment: {order.payment_status.title()}</div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Qty</th>
+                <th>Unit price</th>
+                <th>Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {item_rows}
+            </tbody>
+          </table>
+
+          <div class=\"summary\">
+            <div class=\"summary-box\">
+              <div style=\"display:flex; justify-content:space-between; margin-bottom:8px;\"><span class=\"muted\">Subtotal</span><strong>₹{order.total_amount:.2f}</strong></div>
+              <div style=\"display:flex; justify-content:space-between; margin-bottom:8px;\"><span class=\"muted\">Delivery</span><strong>₹30.00</strong></div>
+              <div style=\"display:flex; justify-content:space-between; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 16px;\"><span>Total</span><strong>₹{order.total_amount + 30:.2f}</strong></div>
+            </div>
+          </div>
+
+          <div style=\"margin-top: 24px; padding: 14px 16px; background: #f8fafc; border-radius: 12px; color: #475569; font-size: 14px;\">
+            Thank you for choosing Village Fresh Farm. This is a dummy payment simulation for the demo checkout experience.
+          </div>
+        </div>
+      </div>
+    </body>
+    </html>
+    """
+
+    return HTMLResponse(content=invoice_html, media_type="text/html; charset=utf-8")
 
 
 @app.get("/catalog/featured-products", response_model=list[ProductOut])
@@ -153,7 +458,7 @@ def get_featured_products(db: Session = Depends(get_db)):
         .order_by(models.Product.stock.desc())
         .all()
     )
-    return products
+    return [to_product_out(product) for product in products]
 
 
 @app.get("/catalog/popular-products", response_model=list[ProductOut])
@@ -165,7 +470,7 @@ def get_popular_products(db: Session = Depends(get_db)):
         .limit(6)
         .all()
     )
-    return products
+    return [to_product_out(product) for product in products]
 
 
 @app.get("/catalog/search")

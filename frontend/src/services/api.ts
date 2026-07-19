@@ -1,7 +1,54 @@
 import { CustomerProfile, OTPRequestResponse, TokenResponse } from '../types/auth'
 import { CategoryItem, ProductItem, SearchCatalogResponse } from '../types/catalog'
+import { CheckoutPayload } from '../types/cart'
+
+export interface CartItemPayload {
+  customer_id: string
+  product_id: number
+  quantity: number
+}
+
+export interface CartUpdatePayload {
+  quantity: number
+}
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000'
+
+function extractErrorMessage(body: unknown, fallback = 'Server error') {
+  if (!body) return fallback
+
+  if (typeof body === 'string') return body
+
+  if (typeof body === 'object') {
+    const detail = (body as { detail?: unknown }).detail
+
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map((entry) => {
+          if (typeof entry === 'object' && entry !== null) {
+            const candidate = entry as { msg?: string; loc?: unknown[]; type?: string }
+            if (candidate.msg) return candidate.msg
+            const path = candidate.loc?.filter((item) => typeof item === 'string').join('.')
+            if (path) return `${path}: validation failed`
+          }
+          return null
+        })
+        .filter(Boolean) as string[]
+
+      if (messages.length) return messages.join(' • ')
+    }
+
+    if (typeof detail === 'string') return detail
+
+    if (typeof body === 'object' && body !== null) {
+      const record = body as Record<string, unknown>
+      if (typeof record.message === 'string') return record.message
+      if (typeof record.error === 'string') return record.error
+    }
+  }
+
+  return fallback
+}
 
 async function request<T>(path: string, options: RequestInit = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -14,7 +61,7 @@ async function request<T>(path: string, options: RequestInit = {}) {
 
   const body = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error((body as { detail?: string }).detail || 'Server error')
+    throw new Error(extractErrorMessage(body, 'Server error'))
   }
   return body as T
 }
@@ -35,4 +82,22 @@ export const catalogApi = {
   getFeaturedProducts: () => request<ProductItem[]>('/catalog/featured-products'),
   getPopularProducts: () => request<ProductItem[]>('/catalog/popular-products'),
   search: (query: string) => request<SearchCatalogResponse>(`/catalog/search?query=${encodeURIComponent(query)}`),
+  getProductDetails: (productId: number) => request<any>(`/products/${productId}`),
+  getRelatedProducts: (productId: number) => request<ProductItem[]>(`/products/${productId}/related-products`),
+}
+
+export const cartApi = {
+  addItem: (payload: CartItemPayload) => request<any>('/cart', { method: 'POST', body: JSON.stringify(payload) }),
+  getItems: (customerId: string) => request<any[]>(`/cart/${encodeURIComponent(customerId)}`),
+  updateItem: (cartId: number, payload: CartUpdatePayload) => request<any>(`/cart/${cartId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  removeItem: (cartId: number) => request<any>(`/cart/${cartId}`, { method: 'DELETE' }),
+  checkout: (payload: CheckoutPayload) => request<any>('/orders/checkout', { method: 'POST', body: JSON.stringify(payload) }),
+  payOrder: (orderId: number) => request<any>(`/orders/${orderId}/pay`, { method: 'POST' }),
+  downloadInvoice: (orderId: number) => fetch(`${API_BASE}/orders/${orderId}/invoice`).then(async (response) => {
+    const text = await response.text()
+    if (!response.ok) {
+      throw new Error(text || 'Unable to download invoice')
+    }
+    return text
+  }),
 }

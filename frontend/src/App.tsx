@@ -8,6 +8,8 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { DeliveryDashboardPage } from './pages/DeliveryDashboardPage'
 import { HomePage } from './pages/HomePage'
 import { CategoryPage } from './pages/CategoryPage'
+import { ProductDetailPage } from './pages/ProductDetailPage'
+import { CartPage } from './pages/CartPage'
 import { parseJwt } from './utils/jwt'
 
 function App() {
@@ -42,6 +44,8 @@ function App() {
       <Route path="/" element={<Navigate to={getHomeRoute()} replace />} />
       <Route path="/home" element={<HomePage />} />
       <Route path="/category/:categoryId" element={<CategoryPage />} />
+      <Route path="/product/:productId" element={<ProductDetailPage />} />
+      <Route path="/cart" element={<CartPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/login" element={<LoginPage onLogin={handleLogin} />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />

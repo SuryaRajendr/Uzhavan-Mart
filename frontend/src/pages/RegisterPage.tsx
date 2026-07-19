@@ -52,7 +52,11 @@ export function RegisterPage() {
         <FormInput label="Password" id="password" type="password" value={form.password} onChange={(value) => handleChange('password', value)} placeholder="********" />
         <FormInput label="Confirm Password" id="confirm_password" type="password" value={form.confirm_password} onChange={(value) => handleChange('confirm_password', value)} placeholder="********" />
 
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {error}
+          </div>
+        )}
 
         <button
           type="submit"

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { ProductItem } from '../types/catalog'
 
 interface ProductCardProps {
@@ -7,7 +8,9 @@ interface ProductCardProps {
 export function ProductCard({ product }: ProductCardProps) {
   return (
     <div className="overflow-hidden rounded-[1.5rem] border border-slate-200 bg-white shadow-sm">
-      <img src={product.product_image} alt={product.product_name} className="h-44 w-full object-cover" />
+      <Link to={`/product/${product.id}`}>
+        <img src={product.product_image} alt={product.product_name} className="h-44 w-full object-cover" />
+      </Link>
       <div className="space-y-3 p-4">
         <div>
           <h3 className="text-lg font-semibold text-slate-900">{product.product_name}</h3>
@@ -19,7 +22,7 @@ export function ProductCard({ product }: ProductCardProps) {
         </div>
         <div className="flex items-center justify-between text-sm text-slate-500">
           <span>Stock: {product.stock}</span>
-          <button className="rounded-full bg-emerald-600 px-3 py-2 font-semibold text-white transition hover:bg-emerald-700">Add to cart</button>
+          <Link to={`/product/${product.id}`} className="rounded-full bg-emerald-600 px-3 py-2 font-semibold text-white transition hover:bg-emerald-700">View details</Link>
         </div>
       </div>
     </div>

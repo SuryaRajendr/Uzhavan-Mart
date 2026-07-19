@@ -57,10 +57,58 @@ class ProductOut(BaseModel):
     product_name: str
     description: str
     product_image: str
+    images: list[str]
     price: float
     stock: int
     unit: str
+    freshness_info: Optional[str] = None
+    delivery_availability: Optional[str] = None
     is_featured: bool
     status: str
 
     model_config = {"from_attributes": True}
+
+
+class ProductDetailOut(ProductOut):
+    category_name: str
+
+
+class CartItemCreate(BaseModel):
+    customer_id: str
+    product_id: int
+    quantity: int = 1
+
+
+class CartItemUpdate(BaseModel):
+    quantity: int
+
+
+class CartItemOut(BaseModel):
+    id: int
+    customer_id: str
+    product_id: int
+    quantity: int
+    product: ProductOut
+
+    model_config = {"from_attributes": True}
+
+
+class CheckoutPayload(BaseModel):
+    customer_id: str
+    customer_name: str
+    mobile_number: str
+    address: str
+    notes: Optional[str] = None
+
+
+class CheckoutResponse(BaseModel):
+    order_id: int
+    total_amount: float
+    status: str
+
+
+class PaymentResponse(BaseModel):
+    order_id: int
+    status: str
+    payment_status: str
+    message: str
