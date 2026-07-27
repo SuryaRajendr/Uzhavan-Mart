@@ -10,6 +10,8 @@ import { HomePage } from './pages/HomePage'
 import { CategoryPage } from './pages/CategoryPage'
 import { ProductDetailPage } from './pages/ProductDetailPage'
 import { CartPage } from './pages/CartPage'
+import { MyOrdersPage } from './pages/MyOrdersPage'
+import { OrderDetailsPage } from './pages/OrderDetailsPage'
 import { parseJwt } from './utils/jwt'
 
 function App() {
@@ -53,6 +55,8 @@ function App() {
         path="/customer/dashboard"
         element={isAuthenticated && role === 'customer' ? <DashboardPage token={token} onLogout={handleLogout} /> : <Navigate to="/login" replace />}
       />
+      <Route path="/my-orders" element={isAuthenticated && role === 'customer' ? <MyOrdersPage token={token!} /> : <Navigate to="/login" replace />} />
+      <Route path="/my-orders/:orderId" element={isAuthenticated && role === 'customer' ? <OrderDetailsPage token={token!} /> : <Navigate to="/login" replace />} />
       <Route
         path="/admin/dashboard"
         element={isAuthenticated && role === 'admin' ? <AdminDashboardPage token={token!} onLogout={handleLogout} /> : <Navigate to="/login" replace />}

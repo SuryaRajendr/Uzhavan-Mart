@@ -101,3 +101,11 @@ export const cartApi = {
     return text
   }),
 }
+
+export const ordersApi = {
+  getOrders: (token: string) => request<any[]>('/customer/orders', { headers: { Authorization: `Bearer ${token}` } }),
+  getOrder: (orderId: number, token: string) => request<any>(`/customer/orders/${orderId}`, { headers: { Authorization: `Bearer ${token}` } }),
+  trackOrder: (orderId: number, token: string) => request<any>(`/customer/orders/${orderId}/tracking`, { headers: { Authorization: `Bearer ${token}` } }),
+  cancelOrder: (orderId: number, token: string) => request<any>(`/customer/orders/${orderId}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }),
+  reorder: (orderId: number, token: string) => request<any[]>(`/customer/orders/${orderId}/reorder`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }),
+}

@@ -24,11 +24,12 @@ from .schemas import (
     CheckoutPayload,
     CheckoutResponse,
     PaymentResponse,
+    OrderSummaryOut,
+    OrderDetailOut,
 )
 from .auth import get_current_admin, get_current_customer, get_current_delivery, get_current_user
 from .utils import generate_otp, hash_password, verify_password, create_access_token
 
-models.Base.metadata.drop_all(bind=engine)
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Uzhavan-Mart Backend")
@@ -88,6 +89,38 @@ def to_product_out(product) -> ProductOut:
         is_featured=product.is_featured,
         status=product.status,
     )
+
+
+def to_order_item_out(item):
+    return {
+        "id": item.id,
+        "product_id": item.product_id,
+        "product_name": item.product_name,
+        "product_image": item.product.product_image if item.product else None,
+        "quantity": item.quantity,
+        "unit_price": item.unit_price,
+        "subtotal": item.subtotal,
+    }
+
+
+def to_order_summary(order):
+    return {
+        "order_id": order.id,
+        "order_date": order.created_at,
+        "total_amount": order.total_amount,
+        "delivery_charge": order.delivery_charge,
+        "grand_total": round(order.total_amount + order.delivery_charge, 2),
+        "payment_method": order.payment_method,
+        "order_status": order.status,
+        "items": [to_order_item_out(item) for item in order.items],
+    }
+
+
+def get_customer_order_or_404(order_id: int, customer: models.Customer, db: Session):
+    order = db.query(models.Order).filter(models.Order.id == order_id, models.Order.customer_id == customer.mobile_number).first()
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    return order
 
 
 def seed_catalog_data():
@@ -323,11 +356,14 @@ def checkout(payload: CheckoutPayload, db: Session = Depends(get_db)):
         address=payload.address,
         notes=payload.notes,
         total_amount=round(total_amount, 2),
-        status="placed",
+        delivery_charge=30.0,
+        payment_method=payload.payment_method,
+        status="pending",
     )
     order.items = order_items
     db.add(order)
     db.flush()
+    db.add(models.OrderStatusHistory(order_id=order.id, status="pending"))
 
     db.query(models.CartItem).filter(models.CartItem.customer_id == payload.customer_id).delete()
     db.commit()
@@ -344,6 +380,7 @@ def pay_for_order(order_id: int, db: Session = Depends(get_db)):
 
     order.payment_status = "paid"
     order.status = "confirmed"
+    db.add(models.OrderStatusHistory(order_id=order.id, status="confirmed"))
     db.commit()
     db.refresh(order)
 
@@ -448,6 +485,68 @@ def download_invoice(order_id: int, db: Session = Depends(get_db)):
     """
 
     return HTMLResponse(content=invoice_html, media_type="text/html; charset=utf-8")
+
+
+@app.get("/customer/orders", response_model=list[OrderSummaryOut])
+def get_customer_orders(current_customer: models.Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    orders = db.query(models.Order).filter(models.Order.customer_id == current_customer.mobile_number).order_by(models.Order.created_at.desc()).all()
+    return [to_order_summary(order) for order in orders]
+
+
+@app.get("/customer/orders/{order_id}", response_model=OrderDetailOut)
+def get_order_details(order_id: int, current_customer: models.Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    order = get_customer_order_or_404(order_id, current_customer, db)
+    result = to_order_summary(order)
+    result.update({
+        "customer_name": order.customer_name,
+        "mobile_number": order.mobile_number,
+        "delivery_address": order.address,
+        "notes": order.notes,
+        "status_history": [{"status": entry.status, "updated_at": entry.updated_at} for entry in sorted(order.status_history, key=lambda entry: entry.updated_at)],
+    })
+    return result
+
+
+@app.get("/customer/orders/{order_id}/tracking")
+def track_order(order_id: int, current_customer: models.Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    order = get_customer_order_or_404(order_id, current_customer, db)
+    return {"order_id": order.id, "current_status": order.status, "history": [{"status": entry.status, "updated_at": entry.updated_at} for entry in sorted(order.status_history, key=lambda entry: entry.updated_at)]}
+
+
+@app.post("/customer/orders/{order_id}/cancel")
+def cancel_order(order_id: int, current_customer: models.Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    order = get_customer_order_or_404(order_id, current_customer, db)
+    if order.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only pending orders can be cancelled")
+    order.status = "cancelled"
+    db.add(models.OrderStatusHistory(order_id=order.id, status="cancelled"))
+    db.commit()
+    return {"message": "Order cancelled successfully", "order_id": order.id, "order_status": order.status}
+
+
+@app.post("/customer/orders/{order_id}/reorder", response_model=list[CartItemOut])
+def reorder_previous_order(order_id: int, current_customer: models.Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    order = get_customer_order_or_404(order_id, current_customer, db)
+    if order.status != "delivered":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only delivered orders can be reordered")
+    cart_items = []
+    for order_item in order.items:
+        product = db.query(models.Product).filter(models.Product.id == order_item.product_id, models.Product.status == "active").first()
+        if not product:
+            continue
+        cart_item = db.query(models.CartItem).filter(models.CartItem.customer_id == current_customer.mobile_number, models.CartItem.product_id == product.id).first()
+        if cart_item:
+            cart_item.quantity += order_item.quantity
+        else:
+            cart_item = models.CartItem(customer_id=current_customer.mobile_number, product_id=product.id, quantity=order_item.quantity)
+            db.add(cart_item)
+        cart_items.append(cart_item)
+    if not cart_items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No available products to reorder")
+    db.commit()
+    for item in cart_items:
+        db.refresh(item)
+    return cart_items
 
 
 @app.get("/catalog/featured-products", response_model=list[ProductOut])

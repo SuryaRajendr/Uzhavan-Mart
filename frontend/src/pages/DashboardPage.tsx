@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CustomerProfile } from '../types/auth'
 import { authApi } from '../services/api'
+import { Link } from 'react-router-dom'
 
 interface DashboardPageProps {
   token: string | null
@@ -55,6 +56,8 @@ export function DashboardPage({ token, onLogout }: DashboardPageProps) {
           <p className="text-sm text-slate-700"><span className="font-semibold">Email:</span> {profile.email}</p>
           <p className="text-sm text-slate-700"><span className="font-semibold">Village:</span> {profile.village}</p>
         </div>
+
+        <Link to="/my-orders" className="block w-full rounded-2xl bg-emerald-600 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-emerald-700">View my orders</Link>
 
         <button
           onClick={onLogout}

@@ -1,3 +1,4 @@
+from datetime import datetime
 from pydantic import BaseModel, EmailStr, constr
 from typing import Optional
 
@@ -99,6 +100,7 @@ class CheckoutPayload(BaseModel):
     mobile_number: str
     address: str
     notes: Optional[str] = None
+    payment_method: str = "Cash on Delivery"
 
 
 class CheckoutResponse(BaseModel):
@@ -112,3 +114,37 @@ class PaymentResponse(BaseModel):
     status: str
     payment_status: str
     message: str
+
+
+class OrderItemOut(BaseModel):
+    id: int
+    product_id: int
+    product_name: str
+    product_image: Optional[str] = None
+    quantity: int
+    unit_price: float
+    subtotal: float
+
+
+class OrderStatusHistoryOut(BaseModel):
+    status: str
+    updated_at: datetime
+
+
+class OrderSummaryOut(BaseModel):
+    order_id: int
+    order_date: datetime
+    total_amount: float
+    delivery_charge: float
+    grand_total: float
+    payment_method: str
+    order_status: str
+    items: list[OrderItemOut]
+
+
+class OrderDetailOut(OrderSummaryOut):
+    customer_name: str
+    mobile_number: str
+    delivery_address: str
+    notes: Optional[str] = None
+    status_history: list[OrderStatusHistoryOut]
